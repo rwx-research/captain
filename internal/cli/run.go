@@ -152,7 +152,7 @@ func (s Service) RunSuite(ctx context.Context, cfg RunConfig) (finalErr error) {
 				startingRetryID,
 			)
 			if err != nil {
-				if _, ok := errors.AsRetryError(err); ok {
+				if _, ok := errors.AsRetryError(err); ok || mint.StoppedForSpotInterruption(s.FileSystem, err) {
 					return errors.WithStack(err)
 				}
 				s.Log.Warnf("An issue occurred while retrying your tests: %v", err)
@@ -172,6 +172,10 @@ func (s Service) RunSuite(ctx context.Context, cfg RunConfig) (finalErr error) {
 
 		// Run sub-command
 		ctx, cmdErr := s.runCommand(ctx, runCommand.commandArgs, stdout, []string{})
+		if mint.StoppedForSpotInterruption(s.FileSystem, cmdErr) {
+			s.Log.Infoln("The test suite stopped for a spot interruption; exiting so that RWX can retry it")
+			return errors.WithStack(cmdErr)
+		}
 		testResults, testResultsFiles, runErr, err = s.handleCommandOutcome(cfg, cmdErr, lastRetryID)
 		if err != nil {
 			return err
@@ -229,7 +233,7 @@ func (s Service) RunSuite(ctx context.Context, cfg RunConfig) (finalErr error) {
 			0,
 		)
 		if err != nil {
-			if _, ok := errors.AsRetryError(err); ok {
+			if _, ok := errors.AsRetryError(err); ok || mint.StoppedForSpotInterruption(s.FileSystem, err) {
 				return errors.WithStack(err)
 			}
 			s.Log.Warnf("An issue occurred while retrying your tests: %v", err)
@@ -660,6 +664,10 @@ func (s Service) attemptRetries(
 			}
 
 			_, cmdErr := s.runCommand(ctx, args, stdout, env)
+			if mint.StoppedForSpotInterruption(s.FileSystem, cmdErr) {
+				s.Log.Infoln("The retry stopped for a spot interruption; exiting so that RWX can retry the test suite")
+				return flattenedTestResults, flattenedNewlyExecutedTestResults, retryID, errors.WithStack(cmdErr)
+			}
 
 			for _, postRetryCommand := range cfg.PostRetryCommands {
 				postRetryArgs, err := shellwords.Parse(postRetryCommand)

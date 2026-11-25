@@ -1752,6 +1752,93 @@ var _ = Describe("Run", func() {
 			})
 		})
 
+		Context("when RWX gives notice of a spot interruption", func() {
+			var (
+				noticeExists bool
+				retriesRun   int
+				retryErr     error
+			)
+
+			BeforeEach(func() {
+				runConfig.Retries = 3
+				uploadedTestResults = nil
+				noticeExists = true
+				retriesRun = 0
+				retryErr = errors.NewInternalError("retry failed")
+
+				noticeFile := "/opt/rwx/task-data/task/rwx-spot-interruption/notice"
+				Expect(os.Setenv("RWX_SPOT_INTERRUPTION_FILE", noticeFile)).To(Succeed())
+				DeferCleanup(func() {
+					Expect(os.Unsetenv("RWX_SPOT_INTERRUPTION_FILE")).To(Succeed())
+				})
+				service.FileSystem.(*mocks.FileSystem).MockStat = func(name string) (iofs.FileInfo, error) {
+					if name == noticeFile && noticeExists {
+						return nil, nil
+					}
+					return nil, iofs.ErrNotExist
+				}
+
+				service.TaskRunner.(*mocks.TaskRunner).MockNewCommand = func(
+					_ context.Context,
+					cfg exec.CommandConfig,
+				) (exec.Command, error) {
+					if cfg.Name != "retry" {
+						return mockCommand, nil
+					}
+					retriesRun++
+					retry := new(mocks.Command)
+					retry.MockStart = func() error { return nil }
+					retry.MockWait = func() error { return retryErr }
+					return retry, nil
+				}
+			})
+
+			Context("and the test suite exits with 86", func() {
+				BeforeEach(func() {
+					exitCode = 86
+				})
+
+				It("exits with 86 right away, without retrying or uploading results", func() {
+					executionError, ok := errors.AsExecutionError(err)
+					Expect(ok).To(BeTrue(), "Error is an execution error")
+					Expect(executionError.Code).To(Equal(86))
+					Expect(retriesRun).To(Equal(0))
+					Expect(uploadedTestResults).To(BeNil())
+				})
+
+				Context("but RWX did not write the notice", func() {
+					BeforeEach(func() {
+						noticeExists = false
+					})
+
+					It("treats 86 as an ordinary failure", func() {
+						Expect(retriesRun).To(BeNumerically(">", 0))
+						Expect(uploadedTestResults).NotTo(BeNil())
+					})
+				})
+			})
+
+			Context("and a retry exits with 86", func() {
+				BeforeEach(func() {
+					exitCode = 1
+					service.TaskRunner.(*mocks.TaskRunner).MockGetExitStatusFromError = func(err error) (int, error) {
+						if errors.Is(err, retryErr) {
+							return 86, nil
+						}
+						return exitCode, nil
+					}
+				})
+
+				It("exits with 86 right away, without further retries or uploading results", func() {
+					executionError, ok := errors.AsExecutionError(err)
+					Expect(ok).To(BeTrue(), "Error is an execution error")
+					Expect(executionError.Code).To(Equal(86))
+					Expect(retriesRun).To(Equal(1))
+					Expect(uploadedTestResults).To(BeNil())
+				})
+			})
+		})
+
 		Context("when quarantining is set up", func() {
 			BeforeEach(func() {
 				runConfig.Retries = 1
