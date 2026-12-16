@@ -162,18 +162,8 @@ func (c Client) UpdateTestResults(
 		return nil, c.logError(errors.NewInternalError("Unable to generate new UUID: %s", err))
 	}
 
-	testResultsFile, err := c.makeTestResultsFile(testResults, id)
-	if err != nil {
-		return nil, c.logError(err)
-	}
-
-	fileInfo, err := testResultsFile.FD.Stat()
-	if err != nil {
-		return nil, errors.NewSystemError("unable to determine file-size for %q", testResultsFile.FD.Name())
-	}
-
 	type stripFunc func(v1.TestResults) v1.TestResults
-	for _, strip := range []stripFunc{
+	strips := []stripFunc{
 		func(tr v1.TestResults) v1.TestResults {
 			c.Log.Warnf("removing original test result data from uploaded Captain test results due to content size threshold")
 			return v1.StripDerivedFrom(tr)
@@ -190,7 +180,28 @@ func (c Client) UpdateTestResults(
 			)
 			return v1.StripCurrentAttempts(tr)
 		},
-	} {
+	}
+
+	minimumSerializedSize := 0
+	for _, originalTestResults := range testResults.DerivedFrom {
+		minimumSerializedSize += len(originalTestResults.Contents)
+	}
+	if minimumSerializedSize > fileSizeThresholdBytes {
+		testResults = strips[0](testResults)
+		strips = strips[1:]
+	}
+
+	testResultsFile, err := c.makeTestResultsFile(testResults, id)
+	if err != nil {
+		return nil, c.logError(err)
+	}
+
+	fileInfo, err := testResultsFile.FD.Stat()
+	if err != nil {
+		return nil, errors.NewSystemError("unable to determine file-size for %q", testResultsFile.FD.Name())
+	}
+
+	for _, strip := range strips {
 		if fileInfo.Size() <= fileSizeThresholdBytes {
 			break
 		}
