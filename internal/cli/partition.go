@@ -46,59 +46,47 @@ func (s Service) calculatePartition(ctx context.Context, cfg PartitionConfig) (P
 
 		// Compare expanded client file paths w/ expanded server file paths
 		// taking care to always use the client path and sort by duration desc
-		for _, clientTestFile := range testFilePaths {
-			match := false
-			var fileTimingMatch testing.FileTimingMatch
-			if cfg.DiscoveryCommand != "" {
-				for _, timing := range fileTimings {
-					if timing.Filepath == clientTestFile {
-						fileTimingMatches = append(fileTimingMatches, testing.FileTimingMatch{
-							FileTiming: timing, ClientFilepath: clientTestFile,
-						})
-						match = true
-						break
-					}
-				}
-				if !match {
-					unmatchedFilepaths = append(unmatchedFilepaths, clientTestFile)
-				}
-				continue
-			}
-			clientExpandedFilepath := clientTestFile
-			if cfg.TrimPrefix != "" {
-				trimmedClientExpandedFilepath := strings.TrimPrefix(clientTestFile, cfg.TrimPrefix)
-				s.Log.Debugf(
-					"Trimming prefix '%s' from '%s' resulting in '%s' for comparison",
-					cfg.TrimPrefix,
-					clientTestFile,
-					trimmedClientExpandedFilepath,
-				)
-				clientExpandedFilepath = trimmedClientExpandedFilepath
-			}
-			clientExpandedFilepath, err = filepath.Abs(clientExpandedFilepath)
-			if err != nil {
-				s.Log.Warnf("failed to expand path of test file: %s", clientTestFile)
-				unmatchedFilepaths = append(unmatchedFilepaths, clientTestFile)
-				continue
-			}
-
-			for _, serverTiming := range fileTimings {
-				serverExpandedFilepath, err := filepath.Abs(serverTiming.Filepath)
+		timingsByFilepath := make(map[string]testing.TestFileTiming, len(fileTimings))
+		for _, serverTiming := range fileTimings {
+			serverFilepath := serverTiming.Filepath
+			if cfg.DiscoveryCommand == "" {
+				serverFilepath, err = filepath.Abs(serverTiming.Filepath)
 				if err != nil {
 					s.Log.Warnf("failed to expand filepath of timing file: %s", serverTiming.Filepath)
 					break
 				}
-				if clientExpandedFilepath == serverExpandedFilepath {
-					match = true
-					fileTimingMatch = testing.FileTimingMatch{
-						FileTiming:     serverTiming,
-						ClientFilepath: clientTestFile,
-					}
-					break
+			}
+			if _, ok := timingsByFilepath[serverFilepath]; !ok {
+				timingsByFilepath[serverFilepath] = serverTiming
+			}
+		}
+
+		for _, clientTestFile := range testFilePaths {
+			clientFilepath := clientTestFile
+			if cfg.DiscoveryCommand == "" {
+				if cfg.TrimPrefix != "" {
+					trimmedClientExpandedFilepath := strings.TrimPrefix(clientTestFile, cfg.TrimPrefix)
+					s.Log.Debugf(
+						"Trimming prefix '%s' from '%s' resulting in '%s' for comparison",
+						cfg.TrimPrefix,
+						clientTestFile,
+						trimmedClientExpandedFilepath,
+					)
+					clientFilepath = trimmedClientExpandedFilepath
+				}
+				clientFilepath, err = filepath.Abs(clientFilepath)
+				if err != nil {
+					s.Log.Warnf("failed to expand path of test file: %s", clientTestFile)
+					unmatchedFilepaths = append(unmatchedFilepaths, clientTestFile)
+					continue
 				}
 			}
-			if match {
-				fileTimingMatches = append(fileTimingMatches, fileTimingMatch)
+
+			if serverTiming, ok := timingsByFilepath[clientFilepath]; ok {
+				fileTimingMatches = append(fileTimingMatches, testing.FileTimingMatch{
+					FileTiming:     serverTiming,
+					ClientFilepath: clientTestFile,
+				})
 			} else {
 				unmatchedFilepaths = append(unmatchedFilepaths, clientTestFile)
 			}
