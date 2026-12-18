@@ -34,7 +34,7 @@
         "line": 5
       },
       "attempt": {
-        "durationInNanoseconds": 249500,
+        "durationInNanoseconds": 352958,
         "meta": {
           "user_properties": {}
         },
@@ -59,7 +59,7 @@
         "line": 12
       },
       "attempt": {
-        "durationInNanoseconds": 338209,
+        "durationInNanoseconds": 471001,
         "meta": {
           "user_properties": {}
         },
@@ -84,7 +84,7 @@
         "line": 15
       },
       "attempt": {
-        "durationInNanoseconds": 80291,
+        "durationInNanoseconds": 144541,
         "meta": {
           "user_properties": {}
         },
@@ -131,7 +131,7 @@
         "line": 26
       },
       "attempt": {
-        "durationInNanoseconds": 116291,
+        "durationInNanoseconds": 188666,
         "meta": {
           "user_properties": {}
         },
@@ -152,7 +152,7 @@
         "line": 43
       },
       "attempt": {
-        "durationInNanoseconds": 263167,
+        "durationInNanoseconds": 372167,
         "meta": {
           "user_properties": {}
         },
@@ -176,7 +176,7 @@
         "line": 65
       },
       "attempt": {
-        "durationInNanoseconds": 236542,
+        "durationInNanoseconds": 307625,
         "meta": {
           "user_properties": {}
         },
@@ -217,7 +217,7 @@
         "line": 33
       },
       "attempt": {
-        "durationInNanoseconds": 234375,
+        "durationInNanoseconds": 344709,
         "meta": {
           "user_properties": {}
         },
@@ -329,7 +329,7 @@
         "line": 58
       },
       "attempt": {
-        "durationInNanoseconds": 529750,
+        "durationInNanoseconds": 666709,
         "meta": {
           "user_properties": {
             "arbitrary": "value",
@@ -357,7 +357,7 @@
         "line": 46
       },
       "attempt": {
-        "durationInNanoseconds": 100708,
+        "durationInNanoseconds": 165416,
         "meta": {
           "user_properties": {}
         },
@@ -378,7 +378,7 @@
         "line": 54
       },
       "attempt": {
-        "durationInNanoseconds": 92250,
+        "durationInNanoseconds": 158084,
         "meta": {
           "user_properties": {}
         },
@@ -399,7 +399,7 @@
         "line": 50
       },
       "attempt": {
-        "durationInNanoseconds": 159666,
+        "durationInNanoseconds": 263166,
         "meta": {
           "user_properties": {}
         },
@@ -440,7 +440,7 @@
         "line": 73
       },
       "attempt": {
-        "durationInNanoseconds": 207042,
+        "durationInNanoseconds": 298917,
         "meta": {
           "user_properties": {}
         },
@@ -461,7 +461,7 @@
         "line": 77
       },
       "attempt": {
-        "durationInNanoseconds": 230043,
+        "durationInNanoseconds": 346584,
         "meta": {
           "user_properties": {}
         },
@@ -502,7 +502,7 @@
         "line": 3
       },
       "attempt": {
-        "durationInNanoseconds": 251666,
+        "durationInNanoseconds": 358082,
         "meta": {
           "user_properties": {}
         },

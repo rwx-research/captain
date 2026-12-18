@@ -38,11 +38,80 @@ type PythonPytestTestResult struct {
 	Duration       float64         `json:"duration"` // in seconds
 	ReportType     *string         `json:"$report_type"`
 
+	// pytest's subtests plugin writes its reports with only this key, so they have no $report_type.
+	SubtestReportType *string                     `json:"_report_type"`
+	SubtestContext    *PythonPytestSubtestContext `json:"_subtest.context"`
+
 	// only when run in parallel w/ pytest-xdist
 	ItemIndex  int    `json:"item_index"`
 	WorkerID   string `json:"worker_id"`
 	TestrunUID string `json:"testrun_uid"`
 	Node       string `json:"node"`
+}
+
+type PythonPytestSubtestContext struct {
+	Msg    *string           `json:"msg"`
+	Kwargs map[string]string `json:"kwargs"`
+}
+
+// description matches how pytest names a subtest in its own output, e.g. `[msg] (i=1, j=2)`.
+func (c *PythonPytestSubtestContext) description() string {
+	if c == nil {
+		return "(<subtest>)"
+	}
+
+	parts := []string{}
+	if c.Msg != nil {
+		parts = append(parts, fmt.Sprintf("[%s]", *c.Msg))
+	}
+	if len(c.Kwargs) > 0 {
+		keys := make([]string, 0, len(c.Kwargs))
+		for key := range c.Kwargs {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+
+		params := make([]string, len(keys))
+		for i, key := range keys {
+			params[i] = fmt.Sprintf("%s=%s", key, c.Kwargs[key])
+		}
+		parts = append(parts, fmt.Sprintf("(%s)", strings.Join(params, ", ")))
+	}
+	if len(parts) == 0 {
+		return "(<subtest>)"
+	}
+
+	return strings.Join(parts, " ")
+}
+
+// isSubtestReport covers both spellings pytest uses for a subtest: `_report_type: SubTestReport` when its
+// subtests plugin serializes the report (the default), and `$report_type: SubtestReport` when it doesn't.
+func (r PythonPytestTestResult) isSubtestReport() bool {
+	return (r.SubtestReportType != nil && *r.SubtestReportType == "SubTestReport") ||
+		(r.ReportType != nil && *r.ReportType == "SubtestReport")
+}
+
+func (p PythonPytestParser) newTest(testResult PythonPytestTestResult, status v1.TestStatus) v1.Test {
+	file := testResult.Location[0].(string)
+	line := int(testResult.Location[1].(float64))
+	location := v1.Location{
+		File: file,
+		Line: &line,
+	}
+	duration := time.Duration(0)
+	name := strings.TrimPrefix(testResult.Nodeid, fmt.Sprintf("%v::", location.File))
+
+	return v1.Test{
+		ID:       &testResult.Nodeid,
+		Name:     name,
+		Lineage:  strings.Split(name, "::"),
+		Location: &location,
+		Attempt: v1.TestAttempt{
+			Duration: &duration,
+			Status:   status,
+			Meta:     map[string]any{"user_properties": map[string]any{}},
+		},
+	}
 }
 
 func (p PythonPytestParser) Parse(data io.Reader) (*v1.TestResults, error) {
@@ -60,10 +129,19 @@ func (p PythonPytestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 		if err := json.Unmarshal(item, &testResult); err != nil {
 			return nil, errors.NewInputError("Unable to parse test results as JSON: %s", err)
 		}
-		if testResult.ReportType == nil {
+		if testResult.ReportType == nil && testResult.SubtestReportType == nil {
 			return nil, errors.NewInputError("Test results do not look like pytest resultlog (Missing $report_type)")
 		}
 
+		if testResult.isSubtestReport() {
+			if err := p.recordSubtest(testResult, testsByNodeid); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if testResult.ReportType == nil {
+			continue
+		}
 		if *testResult.ReportType == "SessionStart" {
 			didSeeSessionStart = true
 			continue
@@ -72,12 +150,6 @@ func (p PythonPytestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 			continue
 		}
 
-		file := testResult.Location[0].(string)
-		line := int(testResult.Location[1].(float64))
-		location := v1.Location{
-			File: file,
-			Line: &line,
-		}
 		duration := time.Duration(math.Round(testResult.Duration * float64(time.Second)))
 		status, err := p.statusOf(testResult)
 		if err != nil {
@@ -96,30 +168,14 @@ func (p PythonPytestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 			test.Attempt.Meta = map[string]any{"user_properties": userProperties}
 
 			// when the test is skipped, the setup is not run and the teardown is always passing, so we can
-			// keep the original status
-			if test.Attempt.Status.Kind == v1.TestStatusSkipped {
-				continue
+			// keep the original status. When it has failed, we don't want to overwrite it with a success.
+			if test.Attempt.Status.Kind != v1.TestStatusSkipped && test.Attempt.Status.Kind != v1.TestStatusFailed {
+				test.Attempt.Status = *status
 			}
-
-			// when the test has failed, we don't want to overwrite it with a success
-			if test.Attempt.Status.Kind == v1.TestStatusFailed {
-				continue
-			}
-
-			test.Attempt.Status = *status
 		} else {
-			name := strings.TrimPrefix(testResult.Nodeid, fmt.Sprintf("%v::", location.File))
-			test = v1.Test{
-				ID:       &testResult.Nodeid,
-				Name:     name,
-				Lineage:  strings.Split(name, "::"),
-				Location: &location,
-				Attempt: v1.TestAttempt{
-					Duration: &duration,
-					Status:   *status,
-					Meta:     map[string]any{"user_properties": userProperties},
-				},
-			}
+			test = p.newTest(testResult, *status)
+			test.Attempt.Duration = &duration
+			test.Attempt.Meta = map[string]any{"user_properties": userProperties}
 		}
 		testsByNodeid[testResult.Nodeid] = test
 	}
@@ -144,6 +200,38 @@ func (p PythonPytestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 	), nil
 }
 
+// recordSubtest fails the test that owns a failed subtest. pytest reports the test's own call phase as
+// passed even when one of its subtests failed, so without this the failure would not appear at all.
+// Passed and skipped subtests leave the test's status alone, and their time is already in its call phase.
+func (p PythonPytestParser) recordSubtest(
+	testResult PythonPytestTestResult,
+	testsByNodeid map[string]v1.Test,
+) error {
+	status, err := p.statusOf(testResult)
+	if err != nil {
+		return err
+	}
+	if status.Kind != v1.TestStatusFailed {
+		return nil
+	}
+
+	message := testResult.SubtestContext.description()
+	if status.Message != nil && *status.Message != "" {
+		message = fmt.Sprintf("%s: %s", message, *status.Message)
+	}
+	failed := v1.NewFailedTestStatus(&message, nil, status.Backtrace)
+
+	test, ok := testsByNodeid[testResult.Nodeid]
+	if !ok {
+		test = p.newTest(testResult, failed)
+	} else if test.Attempt.Status.Kind != v1.TestStatusFailed {
+		test.Attempt.Status = failed
+	}
+	testsByNodeid[testResult.Nodeid] = test
+
+	return nil
+}
+
 func (p PythonPytestParser) statusOf(testResult PythonPytestTestResult) (*v1.TestStatus, error) {
 	var status v1.TestStatus
 	switch testResult.Outcome {
@@ -153,6 +241,14 @@ func (p PythonPytestParser) statusOf(testResult PythonPytestTestResult) (*v1.Tes
 		if wasxfail {
 			message := "Unexpectedly passed"
 			status = v1.NewFailedTestStatus(&message, nil, nil)
+			break
+		}
+
+		// pytest writes some failures as a bare message, e.g. "contains 1 failed subtest" on a test whose
+		// subtests failed.
+		var bareMessage string
+		if json.Unmarshal(testResult.Longrepr, &bareMessage) == nil {
+			status = v1.NewFailedTestStatus(&bareMessage, nil, nil)
 			break
 		}
 

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rwx-research/test-results-schema/main/v1.json",
+  "framework": {
+    "language": "Python",
+    "kind": "pytest"
+  },
+  "summary": {
+    "status": {
+      "kind": "failed"
+    },
+    "tests": 5,
+    "flaky": 0,
+    "otherErrors": 0,
+    "retries": 0,
+    "canceled": 0,
+    "failed": 2,
+    "pended": 0,
+    "quarantined": 0,
+    "skipped": 0,
+    "successful": 3,
+    "timedOut": 0,
+    "todo": 0
+  },
+  "tests": [
+    {
+      "id": "test_subtests.py::TestUnittestSubtests::test_all_subtests_pass",
+      "name": "TestUnittestSubtests::test_all_subtests_pass",
+      "lineage": [
+        "TestUnittestSubtests",
+        "test_all_subtests_pass"
+      ],
+      "location": {
+        "file": "test_subtests.py",
+        "line": 4
+      },
+      "attempt": {
+        "durationInNanoseconds": 575292,
+        "meta": {
+          "user_properties": {}
+        },
+        "status": {
+          "kind": "successful"
+        }
+      }
+    },
+    {
+      "id": "test_subtests.py::TestUnittestSubtests::test_one_subtest_fails",
+      "name": "TestUnittestSubtests::test_one_subtest_fails",
+      "lineage": [
+        "TestUnittestSubtests",
+        "test_one_subtest_fails"
+      ],
+      "location": {
+        "file": "test_subtests.py",
+        "line": 9
+      },
+      "attempt": {
+        "durationInNanoseconds": 8293375,
+        "meta": {
+          "user_properties": {}
+        },
+        "status": {
+          "kind": "failed",
+          "message": "[checking] (i=1): AssertionError: 1 == 1",
+          "backtrace": [
+            "/usr/lib/python3.12/unittest/case.py:894"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test_subtests.py::test_plain_passing",
+      "name": "test_plain_passing",
+      "lineage": [
+        "test_plain_passing"
+      ],
+      "location": {
+        "file": "test_subtests.py",
+        "line": 26
+      },
+      "attempt": {
+        "durationInNanoseconds": 124208,
+        "meta": {
+          "user_properties": {}
+        },
+        "status": {
+          "kind": "successful"
+        }
+      }
+    },
+    {
+      "id": "test_subtests.py::test_subtests_fixture_fails",
+      "name": "test_subtests_fixture_fails",
+      "lineage": [
+        "test_subtests_fixture_fails"
+      ],
+      "location": {
+        "file": "test_subtests.py",
+        "line": 15
+      },
+      "attempt": {
+        "durationInNanoseconds": 2138125,
+        "meta": {
+          "user_properties": {}
+        },
+        "status": {
+          "kind": "failed",
+          "message": "[name check] (name='b'): AssertionError: assert 'b' == 'a'\n  \n  - a\n  + b",
+          "backtrace": [
+            "/home/user/project/test_subtests.py:19"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test_subtests.py::test_subtests_fixture_passes",
+      "name": "test_subtests_fixture_passes",
+      "lineage": [
+        "test_subtests_fixture_passes"
+      ],
+      "location": {
+        "file": "test_subtests.py",
+        "line": 21
+      },
+      "attempt": {
+        "durationInNanoseconds": 818584,
+        "meta": {
+          "user_properties": {}
+        },
+        "status": {
+          "kind": "successful"
+        }
+      }
+    }
+  ]
+}
