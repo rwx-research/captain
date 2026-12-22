@@ -246,6 +246,7 @@ func makeAPIClient(
 
 	if !cfg.Cloud.Disabled {
 		logger.Warnf("Unable to find RWX_ACCESS_TOKEN in the environment. Captain will default to OSS mode.")
+		logger.Warnf(remote.AccessTokenHelp)
 		logger.Warnf("You can silence this warning by setting the following in the config file:")
 		logger.Warnf("")
 		logger.Warnf("cloud:")
