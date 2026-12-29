@@ -13,7 +13,9 @@ import (
 	v1 "github.com/rwx-research/captain-cli/internal/testingschema/v1"
 )
 
-type JUnitTestsuitesParser struct{}
+type JUnitTestsuitesParser struct {
+	lineageOf func(JUnitTestCase) []string
+}
 
 type JUnitFailure struct {
 	Type             *string `xml:"type,attr"`
@@ -152,10 +154,16 @@ func (p JUnitTestsuitesParser) Parse(data io.Reader) (*v1.TestResults, error) {
 				// nothing to do here
 			}
 
+			var lineage []string
+			if p.lineageOf != nil {
+				lineage = p.lineageOf(testCase)
+			}
+
 			tests = append(
 				tests,
 				v1.Test{
 					Name:     name,
+					Lineage:  lineage,
 					Location: location,
 					Attempt: v1.TestAttempt{
 						Duration: &duration,
