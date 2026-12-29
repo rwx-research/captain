@@ -1,5 +1,7 @@
 package v1
 
+import "slices"
+
 // Merges and flattens test results together
 func Merge(allTestResults ...[]TestResults) TestResults {
 	unionedTestResults := make([]TestResults, 0)
@@ -41,8 +43,17 @@ func flatten(unionedTestResults []TestResults) TestResults {
 		flattened.DerivedFrom = append(flattened.DerivedFrom, testResults.DerivedFrom...)
 		flattened.OtherErrors = append(flattened.OtherErrors, testResults.OtherErrors...)
 
-		for _, incomingTest := range testResults.Tests {
-			i := index.IndexOfTestToFlattenInto(flattened.Tests, incomingTest)
+		sharedIdentityMatches := index.MatchSharedIdentities(flattened.Tests, testResults.Tests)
+
+		for incomingIndex, incomingTest := range testResults.Tests {
+			i, sharesIdentity := sharedIdentityMatches[incomingIndex]
+			if !sharesIdentity {
+				i = index.IndexOfTestToFlattenInto(flattened.Tests, incomingTest)
+			}
+
+			if i == ambiguousMatch {
+				continue
+			}
 
 			if i < 0 {
 				if flattenedStartedEmpty && batch == 0 {
@@ -108,12 +119,21 @@ type TestIndex struct {
 	// Only Jest is known to report a test's line and column on one attempt but not on another, so no
 	// other framework flattens a test into one that never reported a position.
 	matchesMissingPosition bool
+
+	// xUnit can report every row of a theory under one name, and a retry runs all of those rows.
+	matchesSharedIdentitiesTogether bool
 }
+
+const (
+	noMatch        = -1
+	ambiguousMatch = -2
+)
 
 func NewTestIndex(tests []Test, framework Framework) TestIndex {
 	index := TestIndex{
-		candidates:             make(map[string][]int, len(tests)),
-		matchesMissingPosition: framework.Equal(JavaScriptJestFramework),
+		candidates:                      make(map[string][]int, len(tests)),
+		matchesMissingPosition:          framework.Equal(JavaScriptJestFramework),
+		matchesSharedIdentitiesTogether: framework.Equal(DotNetxUnitFramework),
 	}
 	for i, test := range tests {
 		index.add(i, test)
@@ -125,6 +145,84 @@ func NewTestIndex(tests []Test, framework Framework) TestIndex {
 func (index TestIndex) add(i int, test Test) {
 	key := test.identityForMatching(true, true)
 	index.candidates[key] = append(index.candidates[key], i)
+}
+
+// Matches the incoming tests that share an identity with each other, or with more than one test in tests.
+// The result is keyed by position in incomingTests. A negative value means there is no test to flatten into.
+//
+// Nothing tells such tests apart, so they only match when every one of them ran again and passed.
+func (index TestIndex) MatchSharedIdentities(tests []Test, incomingTests []Test) map[int]int {
+	matches := make(map[int]int)
+	if !index.matchesSharedIdentitiesTogether {
+		return matches
+	}
+
+	incomingByIdentity := make(map[string][]int, len(incomingTests))
+	for i, incomingTest := range incomingTests {
+		identity := incomingTest.IdentityForMatching()
+		incomingByIdentity[identity] = append(incomingByIdentity[identity], i)
+	}
+
+	for identity, incoming := range incomingByIdentity {
+		originals := make([]int, 0)
+		for _, i := range index.candidates[incomingTests[incoming[0]].identityForMatching(true, true)] {
+			if tests[i].IdentityForMatching() == identity {
+				originals = append(originals, i)
+			}
+		}
+
+		if len(incoming) == 1 && len(originals) <= 1 {
+			continue
+		}
+
+		match := ambiguousMatch
+		if len(originals) == 0 {
+			match = noMatch
+		}
+		for _, i := range incoming {
+			matches[i] = match
+		}
+
+		if len(incoming) == len(originals) && allSuccessful(incomingTests, incoming) {
+			pairByMethod(matches, tests, originals, incomingTests, incoming)
+		}
+	}
+
+	return matches
+}
+
+func allSuccessful(tests []Test, indexes []int) bool {
+	for _, i := range indexes {
+		if tests[i].Attempt.Status.Kind != TestStatusSuccessful {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Pairs tests with the same method first, so that a theory row keeps its own attempt history when the
+// method lists the row's arguments. The rest are paired in order.
+func pairByMethod(matches map[int]int, tests []Test, originals []int, incomingTests []Test, incoming []int) {
+	unpairedOriginals := slices.Clone(originals)
+	unpairedIncoming := make([]int, 0)
+
+	for _, i := range incoming {
+		position := slices.IndexFunc(unpairedOriginals, func(original int) bool {
+			return tests[original].Attempt.Meta["method"] == incomingTests[i].Attempt.Meta["method"]
+		})
+		if position < 0 {
+			unpairedIncoming = append(unpairedIncoming, i)
+			continue
+		}
+
+		matches[i] = unpairedOriginals[position]
+		unpairedOriginals = slices.Delete(unpairedOriginals, position, position+1)
+	}
+
+	for position, i := range unpairedIncoming {
+		matches[i] = unpairedOriginals[position]
+	}
 }
 
 // Finds the test in tests that incomingTest should be flattened into, or -1 when there isn't one.
@@ -139,11 +237,11 @@ func (index TestIndex) IndexOfTestToFlattenInto(tests []Test, incomingTest Test)
 	}
 
 	if !index.matchesMissingPosition {
-		return -1
+		return noMatch
 	}
 
 	incomingHasPosition := incomingTest.locationHasPosition()
-	looseMatch := -1
+	looseMatch := noMatch
 	looseMatches := 0
 
 	for _, i := range candidates {
@@ -164,7 +262,7 @@ func (index TestIndex) IndexOfTestToFlattenInto(tests []Test, incomingTest Test)
 		return looseMatch
 	}
 
-	return -1
+	return noMatch
 }
 
 // Jest reports no line or column for a test that fails by timeout, but its passing retry reports

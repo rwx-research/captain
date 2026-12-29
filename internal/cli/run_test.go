@@ -1502,6 +1502,51 @@ var _ = Describe("Run", func() {
 			})
 		})
 
+		Context("when an xUnit theory row fails again and a row with the same name passes", func() {
+			BeforeEach(func() {
+				service.ParseConfig.MutuallyExclusiveParsers[0].(*mocks.Parser).MockParse = func(_ io.Reader) (
+					*v1.TestResults,
+					error,
+				) {
+					parseCount++
+
+					row := func(argument string, status v1.TestStatus) v1.Test {
+						return v1.Test{
+							Name: "Repro.Tests.Theory",
+							Attempt: v1.TestAttempt{
+								Meta:   map[string]any{"type": "Repro.Tests", "method": "Theory(x: " + argument + ")"},
+								Status: status,
+							},
+						}
+					}
+
+					return &v1.TestResults{
+						Framework: v1.DotNetxUnitFramework,
+						Tests: []v1.Test{
+							row("1", v1.NewFailedTestStatus(nil, nil, nil)),
+							row("2", v1.NewSuccessfulTestStatus()),
+						},
+					}, nil
+				}
+
+				runConfig.Retries = 1
+				runConfig.RetryCommandTemplate = "retry --filter '{{ filter }}'"
+				runConfig.SubstitutionsByFramework = map[v1.Framework]targetedretries.Substitution{
+					v1.DotNetxUnitFramework: new(targetedretries.DotNetxUnitSubstitution),
+				}
+			})
+
+			It("keeps the failure and reports that the retried results share its identity", func() {
+				Expect(parseCount).To(Equal(2))
+				Expect(uploadedTestResults).ToNot(BeNil())
+				Expect(uploadedTestResults.Summary.Failed).To(Equal(1))
+				Expect(uploadedTestResults.Summary.Successful).To(Equal(1))
+
+				warnings := recordedLogs.FilterMessageSnippet("share this test's exact identity")
+				Expect(warnings.Len()).To(Equal(1))
+			})
+		})
+
 		Context("when no test in the output of the retry command matches the original failure", func() {
 			var originalTestDescription string
 
