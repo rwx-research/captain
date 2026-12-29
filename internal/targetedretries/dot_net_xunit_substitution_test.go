@@ -268,6 +268,72 @@ var _ = Describe("DotNetxUnitSubstitution", func() {
 			))
 		})
 
+		DescribeTable("filters by the real method name when the logger has appended to it",
+			func(name, method, expectedFilter string) {
+				compiledTemplate, compileErr := templating.CompileTemplate("dotnet test --filter '{{ filter }}'")
+				Expect(compileErr).NotTo(HaveOccurred())
+
+				substitutions, err := targetedretries.DotNetxUnitSubstitution{}.SubstitutionsFor(
+					compiledTemplate,
+					v1.TestResults{Tests: []v1.Test{{
+						Name: name,
+						Attempt: v1.TestAttempt{
+							Meta:   map[string]any{"type": "Repro.Tests", "method": method},
+							Status: v1.NewFailedTestStatus(nil, nil, nil),
+						},
+					}}},
+					func(_ v1.Test) bool { return true },
+				)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(substitutions).To(Equal([]map[string]string{{"filter": expectedFilter}}))
+			},
+			Entry("theory row",
+				"Repro.Tests.Theory(x: 1)", "Theory(x: 1)",
+				`FullyQualifiedName=Repro.Tests.Theory`),
+			Entry("theory row with parentheses in its data",
+				`Repro.Tests.Theory(s: "a (b)")`, `Theory(s: "a (b)")`,
+				`FullyQualifiedName=Repro.Tests.Theory`),
+			Entry("theory row whose arguments are only in the method",
+				"Repro.Tests.Theory", "Theory(x: Thing { })",
+				`FullyQualifiedName=Repro.Tests.Theory`),
+			Entry("fact with parentheses in its method name",
+				"Repro.Tests.name with (parens) in it", "name with (parens) in it(parens) in it",
+				`FullyQualifiedName=Repro.Tests.name with \(parens\) in it`),
+			Entry("theory row with parentheses in its method name",
+				"Repro.Tests.name (parens) end(x: 1)", "name (parens) end(parens) end(x: 1)",
+				`FullyQualifiedName=Repro.Tests.name \(parens\) end`),
+			Entry("custom display name with parentheses",
+				"adds (quickly)", "Adds(quickly)",
+				`FullyQualifiedName=Repro.Tests.Adds`),
+			Entry("theory row in a results file with bare method names",
+				"Repro.Tests.Theory(x: 1)", "Theory",
+				`FullyQualifiedName=Repro.Tests.Theory`),
+		)
+
+		It("lists a theory once when several of its rows failed", func() {
+			compiledTemplate, compileErr := templating.CompileTemplate("dotnet test --filter '{{ filter }}'")
+			Expect(compileErr).NotTo(HaveOccurred())
+
+			tests := []v1.Test{}
+			for _, args := range []string{"(x: 1)", "(x: 2)"} {
+				tests = append(tests, v1.Test{
+					Name: "Repro.Tests.Theory" + args,
+					Attempt: v1.TestAttempt{
+						Meta:   map[string]any{"type": "Repro.Tests", "method": "Theory" + args},
+						Status: v1.NewFailedTestStatus(nil, nil, nil),
+					},
+				})
+			}
+
+			substitutions, err := targetedretries.DotNetxUnitSubstitution{}.SubstitutionsFor(
+				compiledTemplate,
+				v1.TestResults{Tests: tests},
+				func(_ v1.Test) bool { return true },
+			)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(substitutions).To(Equal([]map[string]string{{"filter": "FullyQualifiedName=Repro.Tests.Theory"}}))
+		})
+
 		It("returns an error when Meta type or method is not a string", func() {
 			compiledTemplate, compileErr := templating.CompileTemplate("dotnet test --filter '{{ filter }}'")
 			Expect(compileErr).NotTo(HaveOccurred())

@@ -47,6 +47,21 @@ func escapeTestFilterCharacter(value string) string {
 	return fmt.Sprintf(`\%v`, value)
 }
 
+// XunitXml.TestLogger appends the display name, from its first "(", to the method name.
+// https://github.com/spekt/testlogger/blob/master/src/TestLogger/VSTest/Extensions/XunitTestAdapter.cs
+func methodWithoutLoggerSuffix(displayName, testType, method string) string {
+	defaultMethod, isDefaultName := strings.CutPrefix(displayName, testType+".")
+	if isDefaultName && strings.HasPrefix(method, defaultMethod+"(") {
+		return defaultMethod
+	}
+
+	if i := strings.Index(displayName, "("); i > 0 {
+		return strings.TrimSuffix(method, displayName[i:])
+	}
+
+	return method
+}
+
 func (s DotNetxUnitSubstitution) SubstitutionsFor(
 	_ templating.CompiledTemplate,
 	testResults v1.TestResults,
@@ -71,7 +86,7 @@ func (s DotNetxUnitSubstitution) SubstitutionsFor(
 		}
 
 		fullyQualifiedName := testFilterSpecialCharacters.ReplaceAllStringFunc(
-			fmt.Sprintf("%v.%v", testType, testMethod),
+			fmt.Sprintf("%v.%v", testType, methodWithoutLoggerSuffix(test.Name, testType, testMethod)),
 			escapeTestFilterCharacter,
 		)
 		formattedTest := templating.ShellEscape(fmt.Sprintf("FullyQualifiedName=%v", fullyQualifiedName))
