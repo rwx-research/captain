@@ -1,0 +1,12 @@
+cloud:
+  disabled: true
+test-suites:
+  bun:
+    command: bun test --reporter=junit --reporter-outfile=results.xml
+    results:
+      language: JavaScript
+      framework: bun
+      path: results.xml
+    retries:
+      attempts: 1
+      command: bun test '{{ file }}' --test-name-pattern '{{ testNamePattern }}' --reporter=junit --reporter-outfile=results.xml
