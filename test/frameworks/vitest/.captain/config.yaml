@@ -1,0 +1,10 @@
+cloud:
+  disabled: true
+test-suites:
+  vitest:
+    command: npx vitest run --reporter=default --reporter=json --outputFile=./results.json
+    results:
+      path: results.json
+    retries:
+      attempts: 1
+      command: npx vitest '{{ file }}' --testNamePattern '{{ testNamePattern }}' --reporter=default --reporter=json --outputFile=./results.json

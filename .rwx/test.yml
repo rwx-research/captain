@@ -148,3 +148,11 @@ tasks:
     run: |
       npm install --global bun@1.5.0
       go test -tags frameworks -count 1 ./test
+
+  - key: test-retries-vitest
+    use: [build, node]
+    env:
+      FRAMEWORK: vitest
+    run: |
+      npm install --no-save --prefix test/frameworks/vitest vitest@5.1.2 vite
+      go test -tags frameworks -count 1 ./test

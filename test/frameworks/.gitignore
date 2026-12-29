@@ -1,5 +1,6 @@
 .captain/*/
 __pycache__/
 composer.*
+node_modules/
 results*
 vendor/

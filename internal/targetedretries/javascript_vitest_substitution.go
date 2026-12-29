@@ -11,6 +11,9 @@ import (
 
 type JavaScriptVitestSubstitution struct{}
 
+// Vitest 5 matches the pattern against names joined with " > ". Earlier versions join them with a space.
+const vitestNameSeparator = "(?: > | )"
+
 func (s JavaScriptVitestSubstitution) Example() string {
 	return "npx vitest run '{{ file }}' --testNamePattern '{{ testNamePattern }}'"
 }
@@ -67,7 +70,11 @@ func (s JavaScriptVitestSubstitution) SubstitutionsFor(
 			testsByFile[file] = make([]string, 0)
 		}
 
-		formattedName := templating.ShellEscape(templating.RegexpEscape(strings.Join(test.Lineage, " ")))
+		escapedLineage := make([]string, len(test.Lineage))
+		for i, name := range test.Lineage {
+			escapedLineage[i] = templating.RegexpEscape(name)
+		}
+		formattedName := templating.ShellEscape(strings.Join(escapedLineage, vitestNameSeparator))
 		if _, ok := testsSeenByFile[file][formattedName]; ok {
 			continue
 		}
