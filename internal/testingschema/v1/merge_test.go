@@ -1,6 +1,8 @@
 package v1_test
 
 import (
+	"fmt"
+
 	"github.com/rwx-research/captain-cli/internal/testing"
 	v1 "github.com/rwx-research/captain-cli/internal/testingschema/v1"
 
@@ -558,7 +560,7 @@ var _ = Describe("Merge", func() {
 		))
 	})
 
-	It("only merges incoming tests into one base test, even if there are multiple matches", func() {
+	It("does not merge into tests that share an identity when fewer of them ran again", func() {
 		str1 := "1"
 
 		int1 := 1
@@ -608,12 +610,10 @@ var _ = Describe("Merge", func() {
 			v1.TestResults{
 				Framework: v1.RubyRSpecFramework,
 				Summary: v1.Summary{
-					Status:     v1.SummaryStatusFailed,
-					Tests:      2,
-					Flaky:      1,
-					Successful: 1,
-					Canceled:   1,
-					Retries:    1,
+					Status:   v1.SummaryStatusFailed,
+					Tests:    2,
+					Failed:   1,
+					Canceled: 1,
 				},
 				Tests: []v1.Test{
 					{
@@ -621,10 +621,7 @@ var _ = Describe("Merge", func() {
 						Name:     name1,
 						Lineage:  lineage1,
 						Location: &location1,
-						Attempt:  v1.TestAttempt{Status: v1.NewSuccessfulTestStatus()},
-						PastAttempts: []v1.TestAttempt{
-							{Status: v1.NewFailedTestStatus(&str1, nil, nil)},
-						},
+						Attempt:  v1.TestAttempt{Status: v1.NewFailedTestStatus(&str1, nil, nil)},
 					},
 					{
 						ID:       &id1,
@@ -818,7 +815,7 @@ var _ = Describe("Merge", func() {
 		}))
 	})
 
-	Describe("xUnit theory rows that share a name", func() {
+	describeTestsThatShareAnIdentity := func(framework v1.Framework) {
 		passed := v1.NewSuccessfulTestStatus()
 		failed := v1.NewFailedTestStatus(nil, nil, nil)
 		skipped := v1.NewSkippedTestStatus(nil)
@@ -833,7 +830,7 @@ var _ = Describe("Merge", func() {
 			}
 		}
 		results := func(tests ...v1.Test) v1.TestResults {
-			return v1.TestResults{Framework: v1.DotNetxUnitFramework, Tests: tests}
+			return v1.TestResults{Framework: framework, Tests: tests}
 		}
 		statuses := func(testResults v1.TestResults) []v1.TestStatusKind {
 			kinds := make([]v1.TestStatusKind, 0)
@@ -861,8 +858,8 @@ var _ = Describe("Merge", func() {
 				results(row("1", failed), row("2", passed)), results(row("1", skipped), row("2", passed))),
 			Entry("fewer rows ran on the retry",
 				results(row("1", failed), row("2", passed)), results(row("2", passed))),
-			Entry("more rows ran on the retry",
-				results(row("1", failed)), results(row("1", passed), row("2", passed))),
+			Entry("more rows ran on the retry and one of them failed",
+				results(row("1", failed)), results(row("1", failed), row("2", passed))),
 		)
 
 		It("flattens each row into its own original when every row passes", func() {
@@ -901,6 +898,25 @@ var _ = Describe("Merge", func() {
 			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{passed.Kind, passed.Kind}))
 		})
 
+		It("flattens every row into the original when more rows ran on the retry and all of them passed", func() {
+			merged := v1.Merge(
+				[]v1.TestResults{results(row("1", failed))},
+				[]v1.TestResults{results(row("1", passed), row("2", passed))},
+			)
+
+			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{passed.Kind}))
+			Expect(merged.Tests[0].PastAttempts).To(HaveLen(2))
+		})
+
+		It("does not wait for a skipped row to run", func() {
+			merged := v1.Merge(
+				[]v1.TestResults{results(row("1", skipped), row("2", failed))},
+				[]v1.TestResults{results(row("1", skipped), row("2", passed))},
+			)
+
+			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{skipped.Kind, passed.Kind}))
+		})
+
 		It("keeps the rows apart when none of them were in the previous results", func() {
 			merged := v1.Merge(
 				[]v1.TestResults{results()},
@@ -909,7 +925,17 @@ var _ = Describe("Merge", func() {
 
 			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{failed.Kind, passed.Kind}))
 		})
-	})
+	}
+
+	for _, framework := range []v1.Framework{
+		v1.DotNetxUnitFramework,
+		v1.JavaScriptCypressFramework,
+		v1.JavaScriptJestFramework,
+	} {
+		Describe(fmt.Sprintf("%v tests that share an identity", framework), func() {
+			describeTestsThatShareAnIdentity(framework)
+		})
+	}
 
 	It("takes the line and column from whichever attempt knew each of them", func() {
 		message := "flaked"
