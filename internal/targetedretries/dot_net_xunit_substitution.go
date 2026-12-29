@@ -47,19 +47,42 @@ func escapeTestFilterCharacter(value string) string {
 	return fmt.Sprintf(`\%v`, value)
 }
 
-// XunitXml.TestLogger appends the display name, from its first "(", to the method name.
-// https://github.com/spekt/testlogger/blob/master/src/TestLogger/VSTest/Extensions/XunitTestAdapter.cs
-func methodWithoutLoggerSuffix(displayName, testType, method string) string {
-	defaultMethod, isDefaultName := strings.CutPrefix(displayName, testType+".")
-	if isDefaultName && strings.HasPrefix(method, defaultMethod+"(") {
-		return defaultMethod
+func escapeTestFilterValue(value string) string {
+	return testFilterSpecialCharacters.ReplaceAllStringFunc(value, escapeTestFilterCharacter)
+}
+
+// `dotnet test` drops or decodes these before VSTest reads the filter.
+var charactersAlteredByDotnetTest = regexp.MustCompile(`[";%]`)
+
+func displayNameFilter(displayName string) (string, bool) {
+	parts := make([]string, 0)
+	for _, part := range charactersAlteredByDotnetTest.Split(displayName, -1) {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, escapeTestFilterValue(part))
+		}
 	}
 
-	if i := strings.Index(displayName, "("); i > 0 {
-		return strings.TrimSuffix(method, displayName[i:])
+	if len(parts) == 0 {
+		return "", false
 	}
 
-	return method
+	if parts[0] == escapeTestFilterValue(displayName) {
+		return fmt.Sprintf("DisplayName=%v", parts[0]), true
+	}
+
+	return fmt.Sprintf("(DisplayName~%v)", strings.Join(parts, " & DisplayName~")), true
+}
+
+func xUnitTestFilter(displayName, testType, method string) string {
+	// XunitXml.TestLogger appends theory arguments to the method, so it is not always the real method name.
+	// https://github.com/spekt/testlogger/blob/master/src/TestLogger/VSTest/Extensions/XunitTestAdapter.cs
+	if strings.Contains(method, "(") {
+		if filter, ok := displayNameFilter(displayName); ok {
+			return filter
+		}
+	}
+
+	return fmt.Sprintf("FullyQualifiedName=%v", escapeTestFilterValue(fmt.Sprintf("%v.%v", testType, method)))
 }
 
 func (s DotNetxUnitSubstitution) SubstitutionsFor(
@@ -85,11 +108,7 @@ func (s DotNetxUnitSubstitution) SubstitutionsFor(
 			return nil, errors.NewInternalError("Expected 'method' in meta to be string, got %T", test.Attempt.Meta["method"])
 		}
 
-		fullyQualifiedName := testFilterSpecialCharacters.ReplaceAllStringFunc(
-			fmt.Sprintf("%v.%v", testType, methodWithoutLoggerSuffix(test.Name, testType, testMethod)),
-			escapeTestFilterCharacter,
-		)
-		formattedTest := templating.ShellEscape(fmt.Sprintf("FullyQualifiedName=%v", fullyQualifiedName))
+		formattedTest := templating.ShellEscape(xUnitTestFilter(test.Name, testType, testMethod))
 		if _, ok := testsSeen[formattedTest]; ok {
 			continue
 		}
