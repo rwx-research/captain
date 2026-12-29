@@ -1,3 +1,5 @@
 .captain/*/
 __pycache__/
+composer.*
 results*
+vendor/
