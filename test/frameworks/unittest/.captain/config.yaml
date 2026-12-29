@@ -1,0 +1,12 @@
+cloud:
+  disabled: true
+test-suites:
+  unittest:
+    command: python -m xmlrunner -o results
+    results:
+      language: Python
+      framework: unittest
+      path: results/*.xml
+    retries:
+      attempts: 1
+      command: python -m xmlrunner -o results {{ tests }}
