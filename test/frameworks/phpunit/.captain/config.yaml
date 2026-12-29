@@ -1,0 +1,12 @@
+cloud:
+  disabled: true
+test-suites:
+  phpunit:
+    command: vendor/bin/phpunit --log-junit results.xml tests
+    results:
+      language: PHP
+      framework: PHPUnit
+      path: results.xml
+    retries:
+      attempts: 1
+      command: vendor/bin/phpunit --log-junit results.xml --filter '{{ filter }}' '{{ file }}'

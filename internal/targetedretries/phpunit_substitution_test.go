@@ -127,7 +127,7 @@ var _ = Describe("PHPUnitSubstitution", func() {
 			file1 := "path/to/file1.php"
 			file2 := "path/to/file with '.php"
 
-			name1 := "some_test_name"
+			name1 := `some_test_name with data set "it's a/b [c]"`
 			name2 := "other_test_name"
 
 			testResults := v1.TestResults{
@@ -181,15 +181,15 @@ var _ = Describe("PHPUnitSubstitution", func() {
 				[]map[string]string{
 					{
 						"file":   `path/to/file with '"'"'.php`,
-						"filter": "some_test_name",
+						"filter": `/::some_test_name with data set "it'"'"'s a\/b \[c\]"$/`,
 					},
 					{
 						"file":   "path/to/file1.php",
-						"filter": "other_test_name",
+						"filter": "/::other_test_name$/",
 					},
 					{
 						"file":   "path/to/file1.php",
-						"filter": "some_test_name",
+						"filter": `/::some_test_name with data set "it'"'"'s a\/b \[c\]"$/`,
 					},
 				},
 			))
@@ -258,7 +258,7 @@ var _ = Describe("PHPUnitSubstitution", func() {
 				[]map[string]string{
 					{
 						"file":   "path/to/file1.php",
-						"filter": "some_test_name",
+						"filter": "/::some_test_name$/",
 					},
 				},
 			))

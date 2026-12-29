@@ -125,3 +125,13 @@ tasks:
     run: |
       pip install unittest-xml-reporting==4.0.0
       go test -tags frameworks -count 1 ./test
+
+  - key: test-retries-phpunit
+    use: build
+    env:
+      FRAMEWORK: phpunit
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y composer php-cli php-mbstring php-xml
+      composer require --working-dir test/frameworks/phpunit phpunit/phpunit:12.5.52
+      go test -tags frameworks -count 1 ./test

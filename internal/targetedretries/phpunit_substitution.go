@@ -1,6 +1,7 @@
 package targetedretries
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/rwx-research/captain-cli/internal/errors"
@@ -59,20 +60,16 @@ func (s PHPUnitSubstitution) SubstitutionsFor(
 			testsSeenByFile[file] = map[string]struct{}{}
 		}
 
-		methodName := test.Attempt.Meta["name"].(string)
-		if _, ok := testsSeenByFile[file][methodName]; ok {
-			continue
-		}
-
-		testsSeenByFile[file][methodName] = struct{}{}
+		name := strings.ReplaceAll(templating.RegexpEscape(test.Attempt.Meta["name"].(string)), "/", `\/`)
+		testsSeenByFile[file][templating.ShellEscape(fmt.Sprintf("/::%v$/", name))] = struct{}{}
 	}
 
 	substitutions := make([]map[string]string, 0)
 	for file, testsSeen := range testsSeenByFile {
-		for methodName := range testsSeen {
+		for nameFilter := range testsSeen {
 			substitutions = append(substitutions, map[string]string{
 				"file":   file,
-				"filter": methodName,
+				"filter": nameFilter,
 			})
 		}
 	}
