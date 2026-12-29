@@ -46,6 +46,31 @@ var _ = Describe("PythonUnitTestParser", func() {
 			cupaloy.SnapshotT(GinkgoT(), rwxJSON)
 		})
 
+		It("fails the test that owns a failed subtest", func() {
+			testResults, err := parsing.PythonUnitTestParser{}.Parse(strings.NewReader(
+				`
+					<testsuite name="test.TSF" tests="6">
+						<testcase classname="test.TSF" name="test_rows (i=0)"><skipped message="why" /></testcase>
+						<testcase classname="test.TSF" name="test_rows [a label] (i=1)"><failure message="first" /></testcase>
+						<testcase classname="test.TSF" name="test_rows (i=2)"><error message="second" /></testcase>
+						<testcase classname="test.TSF" name="test_body (i=1)"><skipped message="why" /></testcase>
+						<testcase classname="test.TSF" name="test_body"><failure message="body" /></testcase>
+						<testcase classname="test.TSF" name="test_other" />
+					</testsuite>
+				`,
+			))
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(testResults.Tests).To(HaveLen(3))
+			Expect(testResults.Tests[0].Name).To(Equal("test.TSF.test_rows"))
+			Expect(testResults.Tests[0].Lineage).To(Equal([]string{"test.TSF", "test_rows"}))
+			Expect(*testResults.Tests[0].Attempt.Status.Message).To(Equal("[a label] (i=1): first"))
+			Expect(testResults.Tests[1].Name).To(Equal("test.TSF.test_body"))
+			Expect(*testResults.Tests[1].Attempt.Status.Message).To(Equal("body"))
+			Expect(testResults.Tests[2].Name).To(Equal("test.TSF.test_other"))
+			Expect(testResults.Tests[2].Attempt.Status.Kind).To(Equal(v1.TestStatusSuccessful))
+		})
+
 		It("errors on malformed XML", func() {
 			testResults, err := parsing.PythonUnitTestParser{}.Parse(strings.NewReader(`<abc`))
 			Expect(err).To(HaveOccurred())

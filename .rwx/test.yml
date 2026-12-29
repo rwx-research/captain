@@ -117,3 +117,11 @@ tasks:
     run: |
       pip install pytest==9.2.0 pytest-reportlog==1.0.0
       go test -tags frameworks -count 1 ./test
+
+  - key: test-retries-unittest
+    use: [build, python]
+    env:
+      FRAMEWORK: unittest
+    run: |
+      pip install unittest-xml-reporting==4.0.0
+      go test -tags frameworks -count 1 ./test

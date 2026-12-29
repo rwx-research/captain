@@ -2,6 +2,7 @@ package parsing
 
 import (
 	"encoding/xml"
+	"fmt"
 	"io"
 	"math"
 	"regexp"
@@ -79,9 +80,12 @@ func (p PythonUnitTestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 	}
 
 	tests := make([]v1.Test, 0)
+	indexByName := map[string]int{}
+	hasSubtest := map[string]bool{}
 	for _, testSuite := range testSuites {
 		for _, testCase := range testSuite.TestCases {
-			name := testCase.ClassName + "." + testCase.Name
+			testName, subtest, isSubtest := strings.Cut(testCase.Name, " ")
+			name := testCase.ClassName + "." + testName
 			duration := time.Duration(math.Round(testCase.Time * float64(time.Second)))
 
 			var status v1.TestStatus
@@ -96,6 +100,14 @@ func (p PythonUnitTestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 				status = v1.NewSuccessfulTestStatus()
 			}
 
+			if isSubtest && status.Kind == v1.TestStatusFailed {
+				message := subtest
+				if status.Message != nil {
+					message = fmt.Sprintf("%s: %s", subtest, *status.Message)
+				}
+				status.Message = &message
+			}
+
 			testCase := testCase
 			location := &v1.Location{File: testCase.File, Line: &testCase.Line}
 			startedAt, err := time.Parse("2006-01-02T15:04:05", testCase.Timestamp)
@@ -104,20 +116,28 @@ func (p PythonUnitTestParser) Parse(data io.Reader) (*v1.TestResults, error) {
 				finishedAt = startedAt.Add(duration)
 			}
 
-			tests = append(
-				tests,
-				v1.Test{
-					Name:     name,
-					Location: location,
-					Lineage:  []string{testCase.ClassName, testCase.Name},
-					Attempt: v1.TestAttempt{
-						Duration:   &duration,
-						Status:     status,
-						StartedAt:  &startedAt,
-						FinishedAt: &finishedAt,
-					},
+			test := v1.Test{
+				Name:     name,
+				Location: location,
+				Lineage:  []string{testCase.ClassName, testName},
+				Attempt: v1.TestAttempt{
+					Duration:   &duration,
+					Status:     status,
+					StartedAt:  &startedAt,
+					FinishedAt: &finishedAt,
 				},
-			)
+			}
+
+			index, seen := indexByName[name]
+			if seen && (isSubtest || hasSubtest[name]) {
+				if status.Kind == v1.TestStatusFailed && tests[index].Attempt.Status.Kind != v1.TestStatusFailed {
+					tests[index] = test
+				}
+			} else {
+				indexByName[name] = len(tests)
+				tests = append(tests, test)
+			}
+			hasSubtest[name] = hasSubtest[name] || isSubtest
 		}
 	}
 
