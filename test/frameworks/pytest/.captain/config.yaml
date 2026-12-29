@@ -1,0 +1,10 @@
+cloud:
+  disabled: true
+test-suites:
+  pytest:
+    command: pytest --report-log=results.json
+    results:
+      path: results.json
+    retries:
+      attempts: 1
+      command: pytest --report-log=results.json {{ tests }}

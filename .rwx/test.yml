@@ -5,6 +5,9 @@ on:
       init:
         commit-sha: ${{ event.git.sha }}
         is-cron: true
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
 
 base:
   image: ubuntu:24.04
@@ -101,3 +104,16 @@ tasks:
         --reporter github-step-summary \
         --test-results report.xml
     cache: ${{ init.is-cron == false }}
+
+  - key: python
+    call: python/install 2.0.3
+    with:
+      python-version: "3.13"
+
+  - key: test-retries-pytest
+    use: [build, python]
+    env:
+      FRAMEWORK: pytest
+    run: |
+      pip install pytest==9.2.0 pytest-reportlog==1.0.0
+      go test -tags frameworks -count 1 ./test
