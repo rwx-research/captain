@@ -54,35 +54,28 @@ func escapeTestFilterValue(value string) string {
 // `dotnet test` drops or decodes these before VSTest reads the filter.
 var charactersAlteredByDotnetTest = regexp.MustCompile(`[";%]`)
 
-func displayNameFilter(displayName string) (string, bool) {
-	parts := make([]string, 0)
+func xUnitTestFilter(displayName, testType, method string) string {
+	displayName = escapeTestFilterValue(displayName)
+
+	displayNameParts := make([]string, 0)
 	for _, part := range charactersAlteredByDotnetTest.Split(displayName, -1) {
 		if part = strings.TrimSpace(part); part != "" {
-			parts = append(parts, escapeTestFilterValue(part))
+			displayNameParts = append(displayNameParts, part)
 		}
 	}
 
-	if len(parts) == 0 {
-		return "", false
-	}
-
-	if parts[0] == escapeTestFilterValue(displayName) {
-		return fmt.Sprintf("DisplayName=%v", parts[0]), true
-	}
-
-	return fmt.Sprintf("(DisplayName~%v)", strings.Join(parts, " & DisplayName~")), true
-}
-
-func xUnitTestFilter(displayName, testType, method string) string {
 	// XunitXml.TestLogger appends theory arguments to the method, so it is not always the real method name.
 	// https://github.com/spekt/testlogger/blob/master/src/TestLogger/VSTest/Extensions/XunitTestAdapter.cs
-	if strings.Contains(method, "(") {
-		if filter, ok := displayNameFilter(displayName); ok {
-			return filter
-		}
-	}
+	isRealMethodName := !strings.Contains(method, "(")
 
-	return fmt.Sprintf("FullyQualifiedName=%v", escapeTestFilterValue(fmt.Sprintf("%v.%v", testType, method)))
+	switch {
+	case isRealMethodName || len(displayNameParts) == 0:
+		return "FullyQualifiedName=" + escapeTestFilterValue(testType+"."+method)
+	case displayNameParts[0] == displayName:
+		return "DisplayName=" + displayName
+	default:
+		return "(DisplayName~" + strings.Join(displayNameParts, " & DisplayName~") + ")"
+	}
 }
 
 func (s DotNetxUnitSubstitution) SubstitutionsFor(
