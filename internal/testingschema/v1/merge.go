@@ -119,9 +119,6 @@ type TestIndex struct {
 	// Only Jest is known to report a test's line and column on one attempt but not on another, so no
 	// other framework flattens a test into one that never reported a position.
 	matchesMissingPosition bool
-
-	// xUnit can report every row of a theory under one name, and a retry runs all of those rows.
-	matchesSharedIdentitiesTogether bool
 }
 
 const (
@@ -131,9 +128,8 @@ const (
 
 func NewTestIndex(tests []Test, framework Framework) TestIndex {
 	index := TestIndex{
-		candidates:                      make(map[string][]int, len(tests)),
-		matchesMissingPosition:          framework.Equal(JavaScriptJestFramework),
-		matchesSharedIdentitiesTogether: framework.Equal(DotNetxUnitFramework),
+		candidates:             make(map[string][]int, len(tests)),
+		matchesMissingPosition: framework.Equal(JavaScriptJestFramework),
 	}
 	for i, test := range tests {
 		index.add(i, test)
@@ -150,12 +146,9 @@ func (index TestIndex) add(i int, test Test) {
 // Matches the incoming tests that share an identity with each other, or with more than one test in tests.
 // The result is keyed by position in incomingTests. A negative value means there is no test to flatten into.
 //
-// Nothing tells such tests apart, so they only match when every one of them ran again and passed.
+// Nothing tells such tests apart, so they only match when every one that ran before ran again and passed.
 func (index TestIndex) MatchSharedIdentities(tests []Test, incomingTests []Test) map[int]int {
 	matches := make(map[int]int)
-	if !index.matchesSharedIdentitiesTogether {
-		return matches
-	}
 
 	incomingByIdentity := make(map[string][]int, len(incomingTests))
 	for i, incomingTest := range incomingTests {
@@ -175,6 +168,14 @@ func (index TestIndex) MatchSharedIdentities(tests []Test, incomingTests []Test)
 			continue
 		}
 
+		incomingRan, _ := partitionByRan(incomingTests, incoming)
+		originalsRan, originalsSkipped := partitionByRan(tests, originals)
+		allPassed := allSuccessful(incomingTests, incomingRan)
+
+		if len(originals) == 0 && allPassed {
+			continue
+		}
+
 		match := ambiguousMatch
 		if len(originals) == 0 {
 			match = noMatch
@@ -183,12 +184,24 @@ func (index TestIndex) MatchSharedIdentities(tests []Test, incomingTests []Test)
 			matches[i] = match
 		}
 
-		if len(incoming) == len(originals) && allSuccessful(incomingTests, incoming) {
-			pairByMethod(matches, tests, originals, incomingTests, incoming)
+		if len(originals) > 0 && allPassed && len(incomingRan) >= len(originalsRan) {
+			pairByMethod(matches, tests, append(originalsRan, originalsSkipped...), incomingTests, incomingRan)
 		}
 	}
 
 	return matches
+}
+
+func partitionByRan(tests []Test, indexes []int) (ran []int, skipped []int) {
+	for _, i := range indexes {
+		if tests[i].Attempt.Status.ImpliesSkipped() {
+			skipped = append(skipped, i)
+		} else {
+			ran = append(ran, i)
+		}
+	}
+
+	return ran, skipped
 }
 
 func allSuccessful(tests []Test, indexes []int) bool {
@@ -201,8 +214,8 @@ func allSuccessful(tests []Test, indexes []int) bool {
 	return true
 }
 
-// Pairs tests with the same method first, so that a theory row keeps its own attempt history when the
-// method lists the row's arguments. The rest are paired in order.
+// Pairs tests with the same method first, so that an xUnit theory row keeps its own attempt history when
+// the method lists the row's arguments. The rest are paired in order, and any left over join the first.
 func pairByMethod(matches map[int]int, tests []Test, originals []int, incomingTests []Test, incoming []int) {
 	unpairedOriginals := slices.Clone(originals)
 	unpairedIncoming := make([]int, 0)
@@ -221,7 +234,11 @@ func pairByMethod(matches map[int]int, tests []Test, originals []int, incomingTe
 	}
 
 	for position, i := range unpairedIncoming {
-		matches[i] = unpairedOriginals[position]
+		if position < len(unpairedOriginals) {
+			matches[i] = unpairedOriginals[position]
+		} else {
+			matches[i] = originals[0]
+		}
 	}
 }
 

@@ -1435,9 +1435,16 @@ var _ = Describe("Run", func() {
 		})
 
 		Context("when two original failures share an identity with the retried results", func() {
-			var sharedTestDescription string
+			var (
+				sharedTestDescription string
+				retriedStatuses       []v1.TestStatus
+			)
 
 			BeforeEach(func() {
+				retriedStatuses = []v1.TestStatus{
+					v1.NewSuccessfulTestStatus(),
+					v1.NewFailedTestStatus(nil, nil, nil),
+				}
 				sharedTestDescription = fmt.Sprintf("shared-description-%d", GinkgoRandomSeed()+8)
 				line := 7
 				column := 21
@@ -1472,8 +1479,8 @@ var _ = Describe("Run", func() {
 					return &v1.TestResults{
 						Framework: v1.JavaScriptJestFramework,
 						Tests: []v1.Test{
-							sharedTest(v1.NewSuccessfulTestStatus()),
-							sharedTest(v1.NewSuccessfulTestStatus()),
+							sharedTest(retriedStatuses[0]),
+							sharedTest(retriedStatuses[1]),
 						},
 					}, nil
 				}
@@ -1488,10 +1495,10 @@ var _ = Describe("Run", func() {
 
 			It("reports that the retried results share the original's identity", func() {
 				Expect(uploadedTestResults).ToNot(BeNil())
-				Expect(uploadedTestResults.Summary.Failed).To(Equal(1))
+				Expect(uploadedTestResults.Summary.Failed).To(Equal(2))
 
 				warnings := recordedLogs.FilterMessageSnippet("appears to be misconfigured")
-				Expect(warnings.Len()).To(Equal(1))
+				Expect(warnings.Len()).To(Equal(2))
 
 				message := warnings.All()[0].Message
 				Expect(message).To(ContainSubstring(
@@ -1499,6 +1506,21 @@ var _ = Describe("Run", func() {
 						"result belongs to it.",
 				))
 				Expect(message).NotTo(ContainSubstring("Retried test differs by:"))
+			})
+
+			Context("and all of the retried results pass", func() {
+				BeforeEach(func() {
+					retriedStatuses = []v1.TestStatus{v1.NewSuccessfulTestStatus(), v1.NewSuccessfulTestStatus()}
+				})
+
+				It("recovers both originals", func() {
+					Expect(err).NotTo(HaveOccurred())
+					Expect(uploadedTestResults).ToNot(BeNil())
+					Expect(uploadedTestResults.Summary.Failed).To(Equal(0))
+					Expect(uploadedTestResults.Summary.Flaky).To(Equal(2))
+
+					Expect(recordedLogs.FilterMessageSnippet("appears to be misconfigured").Len()).To(Equal(0))
+				})
 			})
 		})
 
