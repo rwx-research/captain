@@ -268,6 +268,51 @@ var _ = Describe("DotNetxUnitSubstitution", func() {
 			))
 		})
 
+		DescribeTable("filters by display name when the method may not be the real method name",
+			func(name, method, expectedFilter string) {
+				compiledTemplate, compileErr := templating.CompileTemplate("dotnet test --filter '{{ filter }}'")
+				Expect(compileErr).NotTo(HaveOccurred())
+
+				substitutions, err := targetedretries.DotNetxUnitSubstitution{}.SubstitutionsFor(
+					compiledTemplate,
+					v1.TestResults{Tests: []v1.Test{{
+						Name: name,
+						Attempt: v1.TestAttempt{
+							Meta:   map[string]any{"type": "Repro.Tests", "method": method},
+							Status: v1.NewFailedTestStatus(nil, nil, nil),
+						},
+					}}},
+					func(_ v1.Test) bool { return true },
+				)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(substitutions).To(Equal([]map[string]string{{"filter": expectedFilter}}))
+			},
+			Entry("theory row",
+				"Repro.Tests.Theory(x: 1)", "Theory(x: 1)",
+				`DisplayName=Repro.Tests.Theory\(x: 1\)`),
+			Entry("theory row with characters that dotnet test alters",
+				`Repro.Tests.Theory(s: "50%; a (b)")`, `Theory(s: "50%; a (b)")`,
+				`(DisplayName~Repro.Tests.Theory\(s: & DisplayName~50 & DisplayName~a \(b\) & DisplayName~\))`),
+			Entry("theory row whose arguments are only in the method",
+				"Repro.Tests.Theory", "Theory(x: Thing { })",
+				`DisplayName=Repro.Tests.Theory`),
+			Entry("theory row with a custom display name and arguments only in the method",
+				"custom name", "Theory(x: Thing { })",
+				`DisplayName=custom name`),
+			Entry("fact with parentheses in its method name",
+				"Repro.Tests.name with (parens) in it", "name with (parens) in it(parens) in it",
+				`DisplayName=Repro.Tests.name with \(parens\) in it`),
+			Entry("theory row with parentheses in its method name",
+				"Repro.Tests.name (parens) end(x: 1)", "name (parens) end(parens) end(x: 1)",
+				`DisplayName=Repro.Tests.name \(parens\) end\(x: 1\)`),
+			Entry("display name made only of characters that dotnet test alters",
+				`"%"`, "Theory(x: 1)",
+				`FullyQualifiedName=Repro.Tests.Theory\(x: 1\)`),
+			Entry("plain method with a custom display name",
+				"custom name", "Fact",
+				`FullyQualifiedName=Repro.Tests.Fact`),
+		)
+
 		It("returns an error when Meta type or method is not a string", func() {
 			compiledTemplate, compileErr := templating.CompileTemplate("dotnet test --filter '{{ filter }}'")
 			Expect(compileErr).NotTo(HaveOccurred())

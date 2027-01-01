@@ -47,6 +47,37 @@ func escapeTestFilterCharacter(value string) string {
 	return fmt.Sprintf(`\%v`, value)
 }
 
+func escapeTestFilterValue(value string) string {
+	return testFilterSpecialCharacters.ReplaceAllStringFunc(value, escapeTestFilterCharacter)
+}
+
+// `dotnet test` drops or decodes these before VSTest reads the filter.
+var charactersAlteredByDotnetTest = regexp.MustCompile(`[";%]`)
+
+func xUnitTestFilter(displayName, testType, method string) string {
+	displayName = escapeTestFilterValue(displayName)
+
+	displayNameParts := make([]string, 0)
+	for _, part := range charactersAlteredByDotnetTest.Split(displayName, -1) {
+		if part = strings.TrimSpace(part); part != "" {
+			displayNameParts = append(displayNameParts, part)
+		}
+	}
+
+	// XunitXml.TestLogger appends theory arguments to the method, so it is not always the real method name.
+	// https://github.com/spekt/testlogger/blob/master/src/TestLogger/VSTest/Extensions/XunitTestAdapter.cs
+	isRealMethodName := !strings.Contains(method, "(")
+
+	switch {
+	case isRealMethodName || len(displayNameParts) == 0:
+		return "FullyQualifiedName=" + escapeTestFilterValue(testType+"."+method)
+	case displayNameParts[0] == displayName:
+		return "DisplayName=" + displayName
+	default:
+		return "(DisplayName~" + strings.Join(displayNameParts, " & DisplayName~") + ")"
+	}
+}
+
 func (s DotNetxUnitSubstitution) SubstitutionsFor(
 	_ templating.CompiledTemplate,
 	testResults v1.TestResults,
@@ -70,11 +101,7 @@ func (s DotNetxUnitSubstitution) SubstitutionsFor(
 			return nil, errors.NewInternalError("Expected 'method' in meta to be string, got %T", test.Attempt.Meta["method"])
 		}
 
-		fullyQualifiedName := testFilterSpecialCharacters.ReplaceAllStringFunc(
-			fmt.Sprintf("%v.%v", testType, testMethod),
-			escapeTestFilterCharacter,
-		)
-		formattedTest := templating.ShellEscape(fmt.Sprintf("FullyQualifiedName=%v", fullyQualifiedName))
+		formattedTest := templating.ShellEscape(xUnitTestFilter(test.Name, testType, testMethod))
 		if _, ok := testsSeen[formattedTest]; ok {
 			continue
 		}

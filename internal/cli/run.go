@@ -722,8 +722,15 @@ func (s Service) attemptRetries(
 		flattenedInto := make(map[int]struct{}, len(flattenedTestResults.Tests))
 		originalTestIndex := v1.NewTestIndex(flattenedTestResults.Tests, flattenedTestResults.Framework)
 		for _, retriedResult := range allNewTestResults {
-			for _, retriedTest := range retriedResult.Tests {
-				i := originalTestIndex.IndexOfTestToFlattenInto(flattenedTestResults.Tests, retriedTest)
+			sharedIdentityMatches := originalTestIndex.MatchSharedIdentities(
+				flattenedTestResults.Tests,
+				retriedResult.Tests,
+			)
+			for retriedIndex, retriedTest := range retriedResult.Tests {
+				i, sharesIdentity := sharedIdentityMatches[retriedIndex]
+				if !sharesIdentity {
+					i = originalTestIndex.IndexOfTestToFlattenInto(flattenedTestResults.Tests, retriedTest)
+				}
 				if i >= 0 {
 					flattenedInto[i] = struct{}{}
 				}

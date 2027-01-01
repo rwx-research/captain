@@ -818,6 +818,99 @@ var _ = Describe("Merge", func() {
 		}))
 	})
 
+	Describe("xUnit theory rows that share a name", func() {
+		passed := v1.NewSuccessfulTestStatus()
+		failed := v1.NewFailedTestStatus(nil, nil, nil)
+		skipped := v1.NewSkippedTestStatus(nil)
+
+		row := func(argument string, status v1.TestStatus) v1.Test {
+			return v1.Test{
+				Name: "Repro.Tests.Theory",
+				Attempt: v1.TestAttempt{
+					Meta:   map[string]any{"method": "Theory(x: " + argument + ")"},
+					Status: status,
+				},
+			}
+		}
+		results := func(tests ...v1.Test) v1.TestResults {
+			return v1.TestResults{Framework: v1.DotNetxUnitFramework, Tests: tests}
+		}
+		statuses := func(testResults v1.TestResults) []v1.TestStatusKind {
+			kinds := make([]v1.TestStatusKind, 0)
+			for _, test := range testResults.Tests {
+				kinds = append(kinds, test.Attempt.Status.Kind)
+			}
+			return kinds
+		}
+
+		DescribeTable("keeps the original results unless every row ran again and passed",
+			func(original v1.TestResults, retry v1.TestResults) {
+				merged := v1.Merge([]v1.TestResults{original}, []v1.TestResults{retry})
+				Expect(statuses(merged)).To(Equal(statuses(original)))
+				Expect(merged.Summary.Status).To(Equal(v1.SummaryStatusFailed))
+			},
+			Entry("the first row fails again and the other passes",
+				results(row("1", failed), row("2", passed)), results(row("1", failed), row("2", passed))),
+			Entry("the first row fails again and is reported last",
+				results(row("1", failed), row("2", passed)), results(row("2", passed), row("1", failed))),
+			Entry("the last row fails again and the other passes",
+				results(row("1", passed), row("2", failed)), results(row("1", passed), row("2", failed))),
+			Entry("one of two failed rows recovers",
+				results(row("1", failed), row("2", failed)), results(row("1", passed), row("2", failed))),
+			Entry("a row is skipped on the retry",
+				results(row("1", failed), row("2", passed)), results(row("1", skipped), row("2", passed))),
+			Entry("fewer rows ran on the retry",
+				results(row("1", failed), row("2", passed)), results(row("2", passed))),
+			Entry("more rows ran on the retry",
+				results(row("1", failed)), results(row("1", passed), row("2", passed))),
+		)
+
+		It("flattens each row into its own original when every row passes", func() {
+			merged := v1.Merge(
+				[]v1.TestResults{results(row("1", passed), row("2", failed))},
+				[]v1.TestResults{results(row("2", passed), row("1", passed))},
+			)
+
+			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{passed.Kind, passed.Kind}))
+			Expect(merged.Summary.Status).To(Equal(v1.SummaryStatusSuccessful))
+			for i, method := range []string{"Theory(x: 1)", "Theory(x: 2)"} {
+				Expect(merged.Tests[i].Attempt.Meta["method"]).To(Equal(method))
+				Expect(merged.Tests[i].PastAttempts).To(HaveLen(1))
+				Expect(merged.Tests[i].PastAttempts[0].Meta["method"]).To(Equal(method))
+			}
+			Expect(merged.Tests[0].Flaky()).To(BeFalse())
+			Expect(merged.Tests[1].Flaky()).To(BeTrue())
+		})
+
+		It("flattens rows whose methods changed or are identical when every row passes", func() {
+			merged := v1.Merge(
+				[]v1.TestResults{results(row("a", failed), row("a", failed), row("b", failed))},
+				[]v1.TestResults{results(row("c", passed), row("a", passed), row("a", passed))},
+			)
+
+			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{passed.Kind, passed.Kind, passed.Kind}))
+		})
+
+		It("recovers on a later retry in which every row passes", func() {
+			merged := v1.Merge(
+				[]v1.TestResults{results(row("1", failed), row("2", failed))},
+				[]v1.TestResults{results(row("1", passed), row("2", failed))},
+				[]v1.TestResults{results(row("1", passed), row("2", passed))},
+			)
+
+			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{passed.Kind, passed.Kind}))
+		})
+
+		It("keeps the rows apart when none of them were in the previous results", func() {
+			merged := v1.Merge(
+				[]v1.TestResults{results()},
+				[]v1.TestResults{results(row("1", failed), row("2", passed))},
+			)
+
+			Expect(statuses(merged)).To(Equal([]v1.TestStatusKind{failed.Kind, passed.Kind}))
+		})
+	})
+
 	It("takes the line and column from whichever attempt knew each of them", func() {
 		message := "flaked"
 
